@@ -26,6 +26,10 @@ def test_plate_voter_requires_consistent_valid_reads():
     res = voter.get_best_plate(5)
     assert res["status"] == "verified"
     assert res["plate_text"] == "KA01AB1234"
+    assert voter.is_settled(5, min_settled_reads=4) is False
+    for _ in range(2):
+        voter.add_read(5, OCRRead("KA01AB1234", "KA01AB1234", 0.92, True))
+    assert voter.is_settled(5, min_settled_reads=4) is True
 
 
 def test_cer_and_missing_plate_weights():

@@ -80,6 +80,7 @@ class HelmetClassifier:
         self._history: dict[int, deque[tuple[str, float]]] = defaultdict(
             lambda: deque(maxlen=10)
         )
+        self._cached_verdict: dict[int, tuple[int, HelmetPrediction]] = {}
 
         if self.model is None and model_path:
             resolved = resolve_path(model_path)
@@ -201,10 +202,24 @@ class HelmetClassifier:
         if no_helmet_score > helmet_score:
             avg_conf = no_helmet_score / max(1, sum(1 for l, _ in valid if l == "no_helmet"))
             if avg_conf >= self.confidence_threshold:
-                return HelmetPrediction(person_track_id, "no_helmet", avg_conf, "verified_smoothed")
+                pred = HelmetPrediction(person_track_id, "no_helmet", avg_conf, "verified_smoothed")
+                self._cached_verdict[person_track_id] = (len(valid), pred)
+                return pred
         elif helmet_score > no_helmet_score:
             avg_conf = helmet_score / max(1, sum(1 for l, _ in valid if l == "helmet"))
             if avg_conf >= self.confidence_threshold:
-                return HelmetPrediction(person_track_id, "helmet", avg_conf, "verified_smoothed")
+                pred = HelmetPrediction(person_track_id, "helmet", avg_conf, "verified_smoothed")
+                self._cached_verdict[person_track_id] = (len(valid), pred)
+                return pred
 
         return HelmetPrediction(person_track_id, "uncertain", conf, "ambiguous_history")
+
+    def reset_history(self) -> None:
+        """Clear per-track temporal smoothing buffers between videos."""
+        self._history.clear()
+        self._cached_verdict.clear()
+
+    def get_cached_verdict(self, person_track_id: int) -> HelmetPrediction | None:
+        """Return an already-verified smoothed verdict so callers can skip redundant frames."""
+        item = self._cached_verdict.get(person_track_id)
+        return item[1] if item else None

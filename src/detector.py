@@ -79,6 +79,15 @@ class VehicleDetector:
     def available(self) -> bool:
         return self.model is not None
 
+    def reset_tracker(self) -> None:
+        """Reset Ultralytics ByteTrack state between videos while keeping loaded weights cached."""
+        if self.model is not None and getattr(self.model, "predictor", None) is not None:
+            try:
+                self.model.predictor.trackers = []
+                self.model.predictor = None
+            except Exception:
+                pass
+
     def normalize_label(self, raw_label: str) -> str:
         """Map dataset-specific aliases (e.g., motorbike -> motorcycle) consistently."""
         cleaned = str(raw_label).strip().lower()
@@ -94,16 +103,20 @@ class VehicleDetector:
         if self.model is None:
             return []
 
-        results = self.model.track(
-            frame,
-            persist=persist,
-            tracker=tracker_cfg,
-            conf=self.confidence,
-            iou=self.iou_threshold,
-            imgsz=self.imgsz,
-            device=self.device,
-            verbose=False,
-        )
+        # Restrict baseline COCO models to traffic classes (person, bicycle, car, motorcycle, bus, truck)
+        track_kwargs: dict[str, Any] = {
+            "persist": persist,
+            "tracker": tracker_cfg,
+            "conf": self.confidence,
+            "iou": self.iou_threshold,
+            "imgsz": self.imgsz,
+            "device": self.device,
+            "verbose": False,
+        }
+        if self.using_fallback:
+            track_kwargs["classes"] = [0, 1, 2, 3, 5, 7]
+
+        results = self.model.track(frame, **track_kwargs)
         if not results:
             return []
         return self._parse_result(results[0])
@@ -138,6 +151,7 @@ class VehicleDetector:
             iou=iou,
             imgsz=imgsz,
             device=self.device,
+            classes=[0] if self.using_fallback else None,
             verbose=False,
         )
         if not res:

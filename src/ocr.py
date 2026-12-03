@@ -237,3 +237,11 @@ class PlateVoter:
             "status": "verified" if verified else "unverified",
             "read_count": len(reads),
         }
+
+    def is_settled(self, vehicle_track_id: int, min_settled_reads: int = 4) -> bool:
+        """Return True once a track has a high-confidence verified plate with enough votes."""
+        reads = self._reads.get(vehicle_track_id, [])
+        if len(reads) < min_settled_reads:
+            return False
+        best = self.get_best_plate(vehicle_track_id)
+        return best.get("status") == "verified" and float(best.get("confidence", 0.0)) >= 0.80

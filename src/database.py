@@ -190,6 +190,31 @@ class TrafficDatabase:
                     (source_id, track_id, class_name, now, now, hits),
                 )
 
+    def upsert_tracks_batch(self, source_id: int | None, track_items: list[tuple[int, str, int]]) -> None:
+        """Batch-persist tracks in a single SQLite transaction to avoid per-frame commits."""
+        if not track_items:
+            return
+        now = datetime.now().isoformat(timespec="seconds")
+        with self.connect() as conn:
+            for track_id, class_name, hits in track_items:
+                existing = conn.execute(
+                    "SELECT id FROM tracks WHERE source_id IS ? AND track_id = ?",
+                    (source_id, track_id),
+                ).fetchone()
+                if existing:
+                    conn.execute(
+                        "UPDATE tracks SET last_seen_at = ?, total_hits = ? WHERE id = ?",
+                        (now, hits, existing["id"]),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO tracks (source_id, track_id, class_name, first_seen_at, last_seen_at, total_hits)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (source_id, track_id, class_name, now, now, hits),
+                    )
+
     def add_detection(
         self,
         source_id: int | None,

@@ -95,7 +95,13 @@ class PlateDetector:
                 vehicle_track_id=vehicle_track_id,
             )
 
-        res = self.model.predict(roi, conf=self.confidence, imgsz=480, device=self.device, verbose=False)[0]
+        res = self.model.predict(
+            roi,
+            conf=self.confidence,
+            imgsz=480,
+            device=self.device,
+            verbose=False,
+        )[0]
         boxes = getattr(res, "boxes", None)
         if boxes is None or len(boxes) == 0:
             return None

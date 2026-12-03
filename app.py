@@ -14,7 +14,11 @@ from challan.emailer import load_email_config, validate_email
 from challan.pdf_generator import DEMO_BANNER
 from challan.service import ChallanService
 from src.database import TrafficDatabase
+from src.detector import VehicleDetector
 from src.evidence import EvidenceManager
+from src.helmet_classifier import HelmetClassifier
+from src.ocr import PaddleOCRBackend
+from src.plate_detector import PlateDetector
 from src.speed_estimator import SpeedEstimator, evaluate_speed_errors
 from src.ui_helpers import load_real_metrics, render_calibration_preview
 from src.utils import collect_diagnostics, load_config, resolve_path, save_config
@@ -58,6 +62,48 @@ email_cfg = load_email_config()
 @st.cache_data(ttl=30)
 def cached_diagnostics() -> dict[str, Any]:
     return collect_diagnostics(CONFIG_PATH)
+
+
+@st.cache_resource
+def get_cached_models(
+    vehicle_path: str,
+    fallback_vehicle: str,
+    helmet_path: str,
+    plate_path: str,
+    device: str,
+    imgsz: int,
+    det_conf: float,
+    helmet_conf: float,
+    plate_conf: float,
+    blur_thresh: float,
+    min_crop_px: int,
+    min_frames: int,
+    low_mem: bool,
+) -> tuple[VehicleDetector, HelmetClassifier, PlateDetector, PaddleOCRBackend]:
+    """Load heavy YOLO and PaddleOCR models once per configuration in Streamlit."""
+    tmp_cfg = {
+        "models": {
+            "vehicle": vehicle_path,
+            "fallback_vehicle": fallback_vehicle,
+            "helmet": helmet_path,
+            "plate": plate_path,
+        },
+        "runtime": {"device": device, "image_size": imgsz, "low_memory_mode": low_mem},
+        "detection": {"confidence": det_conf, "image_size": imgsz},
+    }
+    return (
+        VehicleDetector(tmp_cfg),
+        HelmetClassifier(
+            model_path=helmet_path,
+            confidence_threshold=helmet_conf,
+            min_crop_px=min_crop_px,
+            blur_threshold=blur_thresh,
+            min_smooth_frames=min_frames,
+            device=device,
+        ),
+        PlateDetector(model_path=plate_path, confidence=plate_conf, device=device),
+        PaddleOCRBackend(),
+    )
 
 
 diag = cached_diagnostics()
@@ -115,8 +161,9 @@ def _render_overview() -> None:
 
     with col_b:
         st.subheader("Module Readiness")
+        fallback_name = cfg.get("models", {}).get("fallback_vehicle", "yolo11s.pt")
         st.markdown(
-            f"- **Vehicle Detector:** {'✅ Custom (`vehicle_best.pt`)' if diag['models'].get('vehicle', {}).get('exists') else '🟡 Baseline (`yolo11n.pt`)'}\n"
+            f"- **Vehicle Detector:** {'✅ Custom (`vehicle_best.pt`)' if diag['models'].get('vehicle', {}).get('exists') else f'🟡 Baseline (`{fallback_name}`)'}\n"
             f"- **Tracking & Rider Assoc.:** ✅ ByteTrack + Geometry\n"
             f"- **Helmet Classifier:** {'✅ Ready' if diag['models'].get('helmet', {}).get('exists') else '⚪ Optional (`helmet_best.pt` missing → `uncertain`)'}\n"
             f"- **Plate Detector:** {'✅ Ready' if diag['models'].get('plate', {}).get('exists') else '⚪ Optional (`plate_best.pt` missing)'}\n"
@@ -223,7 +270,33 @@ def _render_video_analysis() -> None:
         processor = None
         try:
             with st.spinner("Running frame-by-frame streaming pipeline..."):
-                processor = VideoProcessor(config=run_cfg, database=db)
+                m_cfg = run_cfg.get("models", {})
+                r_cfg = run_cfg.get("runtime", {})
+                d_cfg = run_cfg.get("detection", {})
+                v_cfg = run_cfg.get("verification", {})
+                det_m, helm_m, plate_m, ocr_m = get_cached_models(
+                    str(m_cfg.get("vehicle", "models/vehicle_best.pt")),
+                    str(m_cfg.get("fallback_vehicle", "yolo11s.pt")),
+                    str(m_cfg.get("helmet", "models/helmet_best.pt")),
+                    str(m_cfg.get("plate", "models/plate_best.pt")),
+                    str(r_cfg.get("device", "auto")),
+                    int(r_cfg.get("image_size", 512)),
+                    float(d_cfg.get("confidence", 0.35)),
+                    float(v_cfg.get("helmet_confidence", 0.50)),
+                    float(v_cfg.get("plate_confidence", 0.26)),
+                    float(v_cfg.get("helmet_blur_threshold", 40.0)),
+                    int(v_cfg.get("helmet_min_crop_px", 24)),
+                    int(v_cfg.get("minimum_frames", 3)),
+                    bool(r_cfg.get("low_memory_mode", True)),
+                )
+                processor = VideoProcessor(
+                    config=run_cfg,
+                    detector=det_m,
+                    helmet_classifier=helm_m,
+                    plate_detector=plate_m,
+                    ocr_backend=ocr_m,
+                    database=db,
+                )
                 summary = processor.process_video(
                     video_source,
                     source_name=source_label,

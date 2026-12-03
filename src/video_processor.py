@@ -193,8 +193,22 @@ class VideoProcessor:
         if fps <= 1.0 or fps > 120.0:
             fps = 25.0
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 640)
-        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 480)
+        raw_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 640)
+        raw_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 480)
+
+        # Downscale oversized 4K+ frames proportionally in low_memory_mode (~9x less per-frame RAM)
+        resize_dims: tuple[int, int] | None = None
+        width, height = raw_w, raw_h
+        if self.low_memory_mode and max(raw_w, raw_h) > 1280:
+            scale = 1280.0 / float(max(raw_w, raw_h))
+            width = max(2, int(round(raw_w * scale)) // 2 * 2)
+            height = max(2, int(round(raw_h * scale)) // 2 * 2)
+            resize_dims = (width, height)
+
+        if hasattr(self.detector, "reset_tracker"):
+            self.detector.reset_tracker()
+        if hasattr(self.helmet_classifier, "reset_history"):
+            self.helmet_classifier.reset_history()
 
         label_name = source_name or (f"camera_{source}" if isinstance(source, int) else Path(str(source)).name)
         src_type = "stream" if isinstance(source, int) or str(source).startswith(("rtsp://", "http://")) else "video"
@@ -231,6 +245,7 @@ class VideoProcessor:
             out_video_path = str(out_file)
 
         events: list[ViolationCandidate] = []
+        seen_tracks: dict[int, tuple[str, int]] = {}
         frames_read = 0
         frames_processed = 0
         peak_ram = get_process_memory_mb()
@@ -248,6 +263,9 @@ class VideoProcessor:
                     break
                 if (frames_read - 1) % self.frame_stride != 0:
                     continue
+
+                if resize_dims is not None:
+                    frame = cv2.resize(frame, resize_dims, interpolation=cv2.INTER_AREA)
 
                 frames_processed += 1
                 timestamp_s = frames_read / fps
@@ -274,7 +292,7 @@ class VideoProcessor:
                         continue
                     tstate = tracks.get(veh.track_id)
                     if tstate:
-                        self.database.upsert_track(source_id, veh.track_id, veh.class_name, tstate.hits)
+                        seen_tracks[veh.track_id] = (veh.class_name, tstate.hits)
                     foot = tstate.smoothed_foot if (tstate and tstate.smoothed_foot) else (
                         (veh.box[0] + veh.box[2]) / 2.0,
                         veh.box[3],
@@ -294,8 +312,14 @@ class VideoProcessor:
                             2,
                         )
 
-                    # Scoped plate localization + OCR voting (prioritize motorcycles; require higher conf on large vehicles)
-                    if self.plate_detector.available and self.ocr_backend.available:
+                    # Scoped plate localization + OCR voting; skip once settled, throttle non-motorcycle checks
+                    should_check_plate = (
+                        self.plate_detector.available
+                        and self.ocr_backend.available
+                        and not self.plate_voter.is_settled(veh.track_id)
+                        and (veh.class_name == "motorcycle" or frames_processed % 3 == 1)
+                    )
+                    if should_check_plate:
                         plate_cand = self.plate_detector.detect_near_vehicle(frame, veh.box, veh.track_id)
                         min_veh_plate_conf = self.plate_detector.confidence if veh.class_name == "motorcycle" else max(0.45, self.plate_detector.confidence)
                         if plate_cand is not None and plate_cand.confidence >= min_veh_plate_conf:
@@ -369,7 +393,15 @@ class VideoProcessor:
                         ]
 
                     for r_tid, r_box in rider_boxes_for_helmet:
-                        h_pred = self.helmet_classifier.classify_person(frame, r_box, r_tid)
+                        cached_pred = (
+                            self.helmet_classifier.get_cached_verdict(r_tid)
+                            if hasattr(self.helmet_classifier, "get_cached_verdict")
+                            else None
+                        )
+                        if cached_pred is not None and frames_processed % 4 != 0:
+                            h_pred = cached_pred
+                        else:
+                            h_pred = self.helmet_classifier.classify_person(frame, r_box, r_tid)
                         helmet_statuses.append((h_pred.status, h_pred.confidence))
                         if h_pred.status in ("no_helmet", "helmet"):
                             rx1, ry1 = int(r_box[0]), int(r_box[1])
@@ -467,23 +499,28 @@ class VideoProcessor:
                         },
                     )
 
-                if self.low_memory_mode and frames_processed % 10 == 0:
+                if self.low_memory_mode and frames_processed % 20 == 0:
                     ram = get_process_memory_mb()
                     if ram is not None and (peak_ram is None or ram > peak_ram):
                         peak_ram = ram
                     gc.collect()
-                    try:
-                        import torch  # type: ignore
-
-                        if torch.cuda.is_available():
-                            torch.cuda.empty_cache()
-                    except Exception:
-                        pass
                 del frame, annotated, detections
         finally:
             cap.release()
             if writer is not None:
                 writer.release()
+            if seen_tracks:
+                self.database.upsert_tracks_batch(
+                    source_id,
+                    [(tid, cls_name, hits) for tid, (cls_name, hits) in seen_tracks.items()],
+                )
+            try:
+                import torch  # type: ignore
+
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except Exception:
+                pass
 
         elapsed_total = max(1e-6, time.perf_counter() - t0)
         avg_fps = round(frames_processed / elapsed_total, 2)
