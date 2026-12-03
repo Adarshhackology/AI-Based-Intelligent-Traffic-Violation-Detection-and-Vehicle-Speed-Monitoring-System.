@@ -264,7 +264,8 @@ class VideoProcessor:
                 assoc_by_bike = {a.motorcycle_track_id: a for a in associations}
                 people_by_tid = {p.track_id: p for p in people if p.track_id >= 0}
 
-                annotated = frame.copy() if self.save_video_clips else frame
+                # Keep `frame` unmodified for CV inference; draw overlays only on `annotated`
+                annotated = frame.copy()
                 self._draw_detections(annotated, detections)
 
                 # Track persistence & speed for all vehicles
@@ -293,10 +294,11 @@ class VideoProcessor:
                             2,
                         )
 
-                    # Scoped plate localization + OCR voting per tracked vehicle
+                    # Scoped plate localization + OCR voting (prioritize motorcycles; require higher conf on large vehicles)
                     if self.plate_detector.available and self.ocr_backend.available:
                         plate_cand = self.plate_detector.detect_near_vehicle(frame, veh.box, veh.track_id)
-                        if plate_cand is not None:
+                        min_veh_plate_conf = self.plate_detector.confidence if veh.class_name == "motorcycle" else max(0.45, self.plate_detector.confidence)
+                        if plate_cand is not None and plate_cand.confidence >= min_veh_plate_conf:
                             px1, py1, px2, py2 = map(int, plate_cand.box)
                             cv2.rectangle(annotated, (px1, py1), (px2, py2), (255, 165, 0), 2)
                             ocr_res = self.ocr_backend.read_plate(plate_cand.crop)

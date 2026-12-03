@@ -116,7 +116,7 @@ class VehicleDetector:
         iou: float = 0.75,
         imgsz: int = 416,
     ) -> list[Detection]:
-        """Zoomed secondary pass around a motorcycle to recover occluded overlapping riders."""
+        """Zoomed secondary pass around a motorcycle to recover occluded riders without double-counting."""
         if self.model is None or frame is None or getattr(frame, "size", 0) == 0:
             return []
         h, w = frame.shape[:2]
@@ -124,9 +124,9 @@ class VehicleDetector:
         bw = max(1.0, bx2 - bx1)
         bh = max(1.0, by2 - by1)
 
-        cx1 = max(0, int(bx1 - 0.35 * bw))
+        cx1 = max(0, int(bx1 - 0.34 * bw))
         cy1 = max(0, int(by1 - 1.15 * bh))
-        cx2 = min(w, int(bx2 + 0.35 * bw))
+        cx2 = min(w, int(bx2 + 0.34 * bw))
         cy2 = min(h, int(by2))
         if cx2 <= cx1 or cy2 <= cy1:
             return []
@@ -142,25 +142,48 @@ class VehicleDetector:
         )
         if not res:
             return []
+        from src.rider_association import score_person_on_motorcycle
+
         dets = self._parse_result(res[0])
-        people: list[Detection] = []
+        candidates: list[Detection] = []
         for d in dets:
-            if d.class_name == PERSON_CLASS:
-                people.append(
-                    Detection(
-                        box=[
-                            d.box[0] + cx1,
-                            d.box[1] + cy1,
-                            d.box[2] + cx1,
-                            d.box[3] + cy1,
-                        ],
-                        class_name=PERSON_CLASS,
-                        confidence=d.confidence,
-                        track_id=-1,
-                        class_id=d.class_id,
-                    )
+            if d.class_name != PERSON_CLASS:
+                continue
+            full_box = [
+                d.box[0] + cx1,
+                d.box[1] + cy1,
+                d.box[2] + cx1,
+                d.box[3] + cy1,
+            ]
+            # Reject neighboring riders/pedestrians outside this motorcycle's geometry
+            if score_person_on_motorcycle(full_box, bike_box) < 0.48:
+                continue
+            candidates.append(
+                Detection(
+                    box=full_box,
+                    class_name=PERSON_CLASS,
+                    confidence=d.confidence,
+                    track_id=-1,
+                    class_id=d.class_id,
                 )
-        return people
+            )
+
+        # Deduplicate overlapping boxes belonging to the same person (backpack/torso split)
+        candidates.sort(key=lambda d: d.confidence, reverse=True)
+        distinct: list[Detection] = []
+        for cand in candidates:
+            hx = (cand.box[0] + cand.box[2]) / 2.0
+            hy = cand.box[1] + 0.12 * (cand.box[3] - cand.box[1])
+            duplicate = False
+            for kept in distinct:
+                dhx = (kept.box[0] + kept.box[2]) / 2.0
+                dhy = kept.box[1] + 0.12 * (kept.box[3] - kept.box[1])
+                if abs(hx - dhx) < 0.08 * bw and abs(hy - dhy) < 0.06 * bh:
+                    duplicate = True
+                    break
+            if not duplicate:
+                distinct.append(cand)
+        return distinct
 
     def _parse_result(self, result: Any) -> list[Detection]:
         detections: list[Detection] = []

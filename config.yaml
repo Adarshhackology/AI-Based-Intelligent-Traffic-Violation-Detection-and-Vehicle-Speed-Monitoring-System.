@@ -39,7 +39,7 @@ verification:
   helmet_confidence: 0.5
   helmet_min_crop_px: 24
   helmet_blur_threshold: 40.0
-  plate_confidence: 0.20
+  plate_confidence: 0.26
   ocr_min_confidence: 0.65
   triple_riding_frames: 3
   overspeed_frames: 4
