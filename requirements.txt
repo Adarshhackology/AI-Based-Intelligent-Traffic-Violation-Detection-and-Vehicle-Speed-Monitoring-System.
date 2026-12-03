@@ -1,0 +1,31 @@
+# Core CV & ML (Python 3.10 / 3.11 / 3.12 recommended)
+# For NVIDIA GTX 1650 CUDA support on Windows, install PyTorch CUDA first:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+torch>=2.2.0,<2.7.0
+torchvision>=0.17.0,<0.22.0
+ultralytics>=8.3.0,<8.4.0
+opencv-python>=4.9.0,<4.12.0
+numpy>=1.26.0,<2.3.0
+pandas>=2.1.0,<2.4.0
+Pillow>=10.2.0,<12.0.0
+PyYAML>=6.0.1,<7.0.0
+
+# OCR (optional if using fallback interface; install matching CPU/GPU PaddlePaddle)
+paddlepaddle>=2.6.2,<3.1.0
+paddleocr>=2.7.3,<3.0.0
+
+# GUI Dashboard & PDF Challan
+streamlit>=1.38.0,<1.46.0
+reportlab>=4.1.0,<4.4.0
+python-dotenv>=1.0.1,<2.0.0
+
+# Training / Dataset Notebooks (optional locally, used in Colab/Kaggle)
+roboflow>=1.1.30
+kagglehub>=0.2.5
+scikit-learn>=1.4.0
+matplotlib>=3.8.0
+
+# Testing & Diagnostics
+pytest>=8.0.0,<9.0.0
+psutil>=5.9.8,<7.0.0
+truststore>=0.10.0

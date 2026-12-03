@@ -1,0 +1,14 @@
+# Example Ultralytics dataset configuration for vehicle & rider detection.
+# Adjust `path` and class names to match your prepared dataset manifest.
+path: ../prepared/vehicle_rider
+train: images/train
+val: images/val
+test: images/test
+
+names:
+  0: person
+  1: motorcycle
+  2: bicycle
+  3: car
+  4: bus
+  5: truck

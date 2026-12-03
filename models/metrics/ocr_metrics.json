@@ -1,0 +1,7 @@
+{
+  "count": 100,
+  "exact_match": 0.32,
+  "cer": 0.2837,
+  "dataset": "zenitsu09/indian-number-plate (unique plate_text crops)",
+  "engine": "PaddleOCR (PP-OCRv4 en baseline)"
+}

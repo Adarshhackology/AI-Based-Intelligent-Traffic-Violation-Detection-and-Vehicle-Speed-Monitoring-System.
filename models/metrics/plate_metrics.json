@@ -1,0 +1,10 @@
+{
+  "model": "license-plate-finetune-v1s.pt (AGPL-3.0)",
+  "dataset": "Dataclusterlabspvtltd/indian-number-plates-dataset",
+  "licence": "CC-BY-NC-ND-4.0",
+  "num_images": 47,
+  "precision": 0.6489,
+  "recall": 0.5192,
+  "mAP50": 0.3758,
+  "mAP50_95": 0.2458
+}

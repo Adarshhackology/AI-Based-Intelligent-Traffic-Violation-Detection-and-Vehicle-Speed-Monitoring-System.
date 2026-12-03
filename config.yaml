@@ -1,0 +1,67 @@
+project:
+  name: Smart Traffic AI
+  source_location: Academic Demo Camera 01
+  disclaimer: DEMO / PROVISIONAL — NOT AN OFFICIAL GOVERNMENT CHALLAN. Academic decision-support
+    prototype; human review is mandatory before any action.
+models:
+  vehicle: models/vehicle_best.pt
+  fallback_vehicle: yolo11s.pt
+  helmet: models/helmet_best.pt
+  plate: models/plate_best.pt
+  metrics_dir: models/metrics
+runtime:
+  device: auto
+  image_size: 512
+  frame_stride: 2
+  max_video_workers: 1
+  low_memory_mode: true
+  batch_size: 1
+detection:
+  confidence: 0.35
+  image_size: 512
+  iou_threshold: 0.45
+  class_aliases:
+    motorbike: motorcycle
+    two_wheeler: motorcycle
+    rider: person
+tracking:
+  tracker: bytetrack.yaml
+  max_history_frames: 60
+  stale_track_seconds: 3.0
+  smooth_alpha: 0.4
+rider_association:
+  min_consistency_frames: 2
+  min_confidence: 0.5
+  max_horizontal_ratio: 1.35
+  hip_y_ratio: 0.65
+verification:
+  minimum_frames: 3
+  helmet_confidence: 0.5
+  helmet_min_crop_px: 24
+  helmet_blur_threshold: 40.0
+  plate_confidence: 0.20
+  ocr_min_confidence: 0.65
+  triple_riding_frames: 3
+  overspeed_frames: 4
+  dedup_cooldown_seconds: 15.0
+speed:
+  enabled: false
+  calibrated: false
+  speed_limit_kmh: 50.0
+  max_plausible_kmh: 180.0
+  max_jump_metres: 15.0
+  image_points: []
+  world_points: []
+database:
+  path: data/smart_traffic.db
+evidence:
+  directory: evidence/
+  exports_directory: exports/
+  save_video_clips: false
+  clip_seconds: 4
+  retention_days: 30
+  anonymize_non_violation_faces: false
+challan:
+  pdf_directory: exports/challans/
+  require_human_approval: true
+  allow_resend_only_with_confirmation: true

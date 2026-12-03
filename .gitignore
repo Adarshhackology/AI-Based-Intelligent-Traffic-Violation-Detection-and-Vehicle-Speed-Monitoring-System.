@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.pytest_cache/
+
+# Secrets and local environment
+.env
+*.pem
+*.key
+
+# Streamlit
+.streamlit/secrets.toml
+
+# Datasets, raw videos, runtime databases, evidence and exports
+data/raw/*
+!data/raw/.gitkeep
+data/prepared/*
+!data/prepared/.gitkeep
+data/samples/*.mp4
+data/samples/*.avi
+data/samples/*.mov
+data/samples/*.mkv
+*.db
+*.sqlite
+*.sqlite3
+evidence/*
+!evidence/.gitkeep
+exports/*
+!exports/.gitkeep
+runs/
+
+# Larger / temporary model weights (keep bundled helmet_best.pt, plate_best.pt, yolo11n.pt, yolo11s.pt)
+models/*last*.pt
+models/*.pth
+models/*.onnx
+models/*.engine
+!models/README.md
+!models/helmet_best.pt
+!models/plate_best.pt
+!yolo11n.pt
+!yolo11s.pt
